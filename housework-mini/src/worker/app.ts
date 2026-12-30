@@ -1,11 +1,24 @@
 import { env } from 'cloudflare:workers';
-import express from 'express';
+import express, { type NextFunction, type Request, type Response } from 'express';
+import { authRoutes } from './modules/auth/routes';
 
 export const app = express();
-app.use(express.json());
+app.use(express.json({ limit: '16kb' }));
 
-// Proves the Worker reaches D1. Real routes live in modules/<name>/routes.ts.
+// Proves the Worker reaches D1.
 app.get('/api/health', async (_req, res) => {
   const row = await env.DB.prepare('SELECT 1 AS ok').first<{ ok: number }>();
   res.json({ ok: row?.ok === 1 });
+});
+
+app.use('/api/auth', authRoutes);
+
+app.use('/api', (_req, res) => {
+  res.status(404).json({ msg: 'Không tìm thấy.' });
+});
+
+// Express 5 forwards rejected async handlers here. Details go to the log, never to the client.
+app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  console.error(err);
+  res.status(500).json({ msg: 'Có lỗi ở máy chủ. Hãy thử lại.' });
 });

@@ -1,17 +1,26 @@
-// Shell only. Screens 01-30 (document/housework-design) are built page by page.
+import { useEffect, useState } from 'react';
+import type { PublicUser } from '../shared/contracts';
+import { api } from './api/client';
+import { AuthPage } from './pages/auth/AuthPage';
+import { Shell } from './components/Shell';
+
 export default function App() {
+  // undefined = still asking the server whether a session exists.
+  const [user, setUser] = useState<PublicUser | null | undefined>(undefined);
+
+  useEffect(() => {
+    void api<{ user: PublicUser }>('/auth/me').then((r) => setUser(r.ok ? r.data.user : null));
+  }, []);
+
+  async function logout() {
+    await api('/auth/logout', {});
+    setUser(null);
+  }
+
   return (
     <div className="hw" style={{ height: '100vh' }}>
-      <main className="auth">
-        <div className="box">
-          <div className="brand" style={{ fontSize: 24 }}>
-            <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#5b4475" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M3 11.5 12 4l9 7.5M5.5 10v10h13V10M9 15l2.2 2.2L15.5 13" />
-            </svg>
-            <span>Housework</span>
-          </div>
-        </div>
-      </main>
+      {user === null && <AuthPage onLogin={setUser} />}
+      {user && <Shell key={user.id} user={user} onLogout={() => void logout()} />}
     </div>
   );
 }
