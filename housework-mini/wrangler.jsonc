@@ -14,8 +14,7 @@
     {
       "binding": "DB",
       "database_name": "housework",
-      // Replace with the id printed by `wrangler d1 create housework` before deploying.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "483e5570-2fe7-43fc-83fc-d54215ae918e",
       "migrations_dir": "migrations"
     }
   ],
