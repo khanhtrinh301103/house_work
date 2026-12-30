@@ -11,6 +11,16 @@ export function fmtMinutes(n: number): string {
   return (h ? h + ' giờ' : '') + (h && m ? ' ' : '') + (m || !h ? m + ' phút' : '');
 }
 
+// Time left, updated every second: `2 ngày 3 giờ`, `3 giờ 14 phút`, `39 phút 58 giây`.
+export function fmtLeft(sec: number): string {
+  if (sec <= 0) return '0 giây';
+  const d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  if (d) return d + ' ngày' + (h ? ' ' + h + ' giờ' : '');
+  if (h) return h + ' giờ ' + two(m) + ' phút';
+  if (m) return m + ' phút ' + two(s) + ' giây';
+  return s + ' giây';
+}
+
 export const WEEKDAYS = ['Chủ nhật', 'Thứ hai', 'Thứ ba', 'Thứ tư', 'Thứ năm', 'Thứ sáu', 'Thứ bảy'];
 export const fmtSchedule = (time: string, weekday: number | null) =>
   (weekday === null ? 'Hằng ngày' : WEEKDAYS[weekday] + ' hằng tuần') + ', ' + time;

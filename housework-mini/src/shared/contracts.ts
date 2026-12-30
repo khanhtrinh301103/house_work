@@ -66,3 +66,29 @@ export interface TaskInput {
 }
 
 export type TaskErrors = Partial<Record<keyof TaskInput, string>>;
+
+// Admin "Chờ duyệt" list (Admin may see points).
+export interface PendingItem {
+  claimId: number;
+  name: string;
+  member: string;
+  points: number;
+  doneAt: number;
+  deadline: number;
+}
+
+// Declined claim the member has not dismissed yet (screen 26).
+export interface Feedback {
+  claimId: number;
+  name: string;
+  at: number;
+}
+
+// "Việc của tôi". Points appear only on the member's own approved completions (FR-10).
+export interface MineResponse {
+  now: number;
+  doing: { taskId: number; name: string; takenAt: number }[];
+  waiting: { taskId: number; name: string; doneAt: number; deadline: number }[];
+  finished: { claimId: number; name: string; at: number; points: number }[];
+  feedback: Feedback[];
+}

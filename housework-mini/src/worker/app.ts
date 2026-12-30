@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:workers';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { authRoutes } from './modules/auth/routes';
-import { adminTaskRoutes, memberTaskRoutes } from './modules/tasks/routes';
+import { adminApprovalRoutes, adminTaskRoutes, memberMineRoutes, memberTaskRoutes } from './modules/tasks/routes';
 
 export const app = express();
 app.use(express.json({ limit: '16kb' }));
@@ -14,7 +14,9 @@ app.get('/api/health', async (_req, res) => {
 
 app.use('/api/auth', authRoutes);
 app.use('/api/admin/tasks', adminTaskRoutes);
+app.use('/api/admin/approvals', adminApprovalRoutes);
 app.use('/api/member/tasks', memberTaskRoutes);
+app.use('/api/member', memberMineRoutes);
 
 app.use('/api', (_req, res) => {
   res.status(404).json({ msg: 'Không tìm thấy.' });

@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:workers';
-import type { AdminTask, MemberTask, PublicUser, TaskErrors, TaskInput, TaskStatus } from '../../../shared/contracts';
+import type { AdminTask, Feedback, MemberTask, MineResponse, PendingItem, PublicUser, TaskErrors, TaskInput, TaskStatus } from '../../../shared/contracts';
 import { cycleMinutes, nextResetAt } from '../../time';
+import { approvalDeadline, skipsReset } from './rules';
 
 type Fail = { ok: false; status: number; msg?: string; errors?: TaskErrors };
 type Result<T = undefined> = { ok: true; value: T } | Fail;
@@ -149,11 +150,83 @@ export async function cancel(me: PublicUser, id: number, now: number): Promise<R
   return { ok: true, value: undefined };
 }
 
-/* ---------- reset (BR-07) ---------- */
+/* ---------- Done and approval (FR-03, FR-09, BR-03, BR-04) ---------- */
 
-// UNRESOLVED RULE A1 (Scope 3.4), temporary prototype assumption, not an approved requirement:
-// a task still In Progress or Pending at reset keeps its holder and locked points and skips this reset.
-const skipsReset = (state: string | null) => state === 'IN_PROGRESS' || state === 'PENDING';
+export async function reportDone(me: PublicUser, id: number, now: number): Promise<Result> {
+  const [t] = await rows('WHERE t.id = ?', id);
+  if (!t || t.state !== 'IN_PROGRESS' || t.member_id !== me.id) {
+    return fail(409, 'Việc này đã được báo hoàn thành hoặc không thuộc về bạn.');
+  }
+  // The state condition makes a second Done (double click, second device) change nothing.
+  const r = await env.DB.prepare(
+    `UPDATE claims SET state = 'PENDING', done_at = ?, deadline_at = ? WHERE id = ? AND member_id = ? AND state = 'IN_PROGRESS'`,
+  ).bind(now, approvalDeadline(now, t.wait_minutes, t.reset_at), t.claim_id, me.id).run();
+  if (!r.meta.changes) return fail(409, 'Việc này đã được báo hoàn thành hoặc không thuộc về bạn.');
+  return { ok: true, value: undefined };
+}
+
+// The single place a claim becomes APPROVED without an Admin. The ledger view credits APPROVED claims,
+// and PENDING -> APPROVED can happen only once, so each completion is credited once (BR-04).
+export async function autoApproveDue(now: number): Promise<void> {
+  await env.DB.prepare(`UPDATE claims SET state = 'APPROVED', resolved_at = deadline_at WHERE state = 'PENDING' AND deadline_at <= ?`)
+    .bind(now).run();
+}
+
+async function decide(admin: PublicUser, claimId: number, now: number, state: 'APPROVED' | 'DECLINED'): Promise<Result<{ member: string; points: number; name: string }>> {
+  await autoApproveDue(now);   // past its deadline, the stored deadline decides, not the click
+  // Only a still-PENDING claim before its deadline changes: a second Admin, a double click or Cron change nothing.
+  const r = await env.DB.prepare(`UPDATE claims SET state = ?, resolved_at = ?, reviewed_by = ? WHERE id = ? AND state = 'PENDING' AND ? < deadline_at`)
+    .bind(state, now, admin.id, claimId, now).run();
+  if (!r.meta.changes) return fail(409, 'Công việc này không còn chờ duyệt.');
+  const info = await env.DB.prepare(`SELECT u.username AS member, r.points, c.task_name AS name FROM claims c
+      JOIN users u ON u.id = c.member_id JOIN task_runs r ON r.id = c.run_id WHERE c.id = ?`).bind(claimId).first<{ member: string; points: number; name: string }>();
+  return { ok: true, value: info! };
+}
+export const approve = (admin: PublicUser, claimId: number, now: number) => decide(admin, claimId, now, 'APPROVED');
+export const decline = (admin: PublicUser, claimId: number, now: number) => decide(admin, claimId, now, 'DECLINED');
+
+export async function listPending(): Promise<PendingItem[]> {
+  return (await env.DB.prepare(
+    `SELECT c.id AS claimId, c.task_name AS name, u.username AS member, r.points, c.done_at AS doneAt, c.deadline_at AS deadline
+     FROM claims c JOIN users u ON u.id = c.member_id JOIN task_runs r ON r.id = c.run_id
+     WHERE c.state = 'PENDING' ORDER BY c.deadline_at`,
+  ).all<PendingItem>()).results;
+}
+
+export async function feedback(me: PublicUser): Promise<Feedback[]> {
+  return (await env.DB.prepare(
+    `SELECT id AS claimId, task_name AS name, resolved_at AS at FROM claims
+     WHERE member_id = ? AND state = 'DECLINED' AND dismissed_at IS NULL ORDER BY resolved_at DESC`,
+  ).bind(me.id).all<Feedback>()).results;
+}
+
+export async function dismissFeedback(me: PublicUser, claimId: number, now: number): Promise<void> {
+  await env.DB.prepare(`UPDATE claims SET dismissed_at = ? WHERE id = ? AND member_id = ? AND state = 'DECLINED' AND dismissed_at IS NULL`)
+    .bind(now, claimId, me.id).run();
+}
+
+export async function listMine(me: PublicUser, now: number): Promise<MineResponse> {
+  const cur = await rows('WHERE c.member_id = ?', me.id);
+  const finished = (await env.DB.prepare(
+    `SELECT c.id AS claimId, c.task_name AS name, c.resolved_at AS at, r.points FROM claims c JOIN task_runs r ON r.id = c.run_id
+     WHERE c.member_id = ? AND c.state = 'APPROVED' ORDER BY c.resolved_at DESC`,
+  ).bind(me.id).all<MineResponse['finished'][number]>()).results;
+  const pending = (await env.DB.prepare(
+    `SELECT c.run_id, c.done_at, c.deadline_at FROM claims c WHERE c.member_id = ? AND c.state = 'PENDING'`,
+  ).bind(me.id).all<{ run_id: number; done_at: number; deadline_at: number }>()).results;
+  return {
+    now,
+    doing: cur.filter((t) => t.state === 'IN_PROGRESS').map((t) => ({ taskId: t.id, name: t.name, takenAt: t.taken_at! })),
+    waiting: cur.filter((t) => t.state === 'PENDING').map((t) => {
+      const p = pending.find((x) => x.run_id === t.run_id)!;
+      return { taskId: t.id, name: t.name, doneAt: p.done_at, deadline: p.deadline_at };
+    }),
+    finished,
+    feedback: await feedback(me),
+  };
+}
+
+/* ---------- reset (BR-07) ---------- */
 
 function randomPoints(min: number, max: number): number {
   const span = max - min + 1;

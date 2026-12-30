@@ -6,14 +6,16 @@ export const STATUS_LABEL: Record<TaskStatus, string> = {
   available: 'Còn trống', in_progress: 'Đang làm', pending: 'Chờ duyệt', completed: 'Hoàn thành',
 };
 
-// Loads a list and keeps it fresh: every 30 s while the tab is visible and when the tab regains focus
-// (Architecture v0.2 §5). Every action replaces the list with the server's answer.
-export function useList<T>(path: string) {
-  const [list, setList] = useState<T[] | null>(null);
+// Loads a response body and keeps it fresh: every 30 s while the tab is visible and when the tab regains focus
+// (Architecture v0.2 §5). Every action replaces it with the server's answer via setData.
+// path null = nothing to load (e.g. the Admin approvals list inside a Member shell).
+export function useData<D>(path: string | null) {
+  const [data, setData] = useState<D | null>(null);
   const [error, setError] = useState('');
   const load = useCallback(async () => {
-    const r = await api<{ tasks: T[] }>(path);
-    if (r.ok) { setList(r.data.tasks); setError(''); } else setError(r.data.msg ?? 'Không tải được dữ liệu.');
+    if (!path) return;
+    const r = await api<D>(path);
+    if (r.ok) { setData(r.data); setError(''); } else setError(r.data.msg ?? 'Không tải được dữ liệu.');
   }, [path]);
   useEffect(() => {
     void load();
@@ -22,7 +24,24 @@ export function useList<T>(path: string) {
     document.addEventListener('visibilitychange', onShow);
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', onShow); };
   }, [load]);
-  return { list, setList, error, load };
+  return { data, setData, error, load };
+}
+
+export function useList<T>(path: string) {
+  const { data, setData, error, load } = useData<{ tasks: T[] }>(path);
+  return { list: data?.tasks ?? null, setList: (tasks: T[]) => setData({ tasks }), error, load };
+}
+
+// Server clock in Unix seconds, ticking every second: countdowns follow the server, not the device clock.
+export function useNow(serverNow: number | undefined) {
+  const offset = useRef(0);
+  useEffect(() => { if (serverNow) offset.current = serverNow * 1000 - Date.now(); }, [serverNow]);
+  const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
+  useEffect(() => {
+    const t = setInterval(() => setNow(Math.floor((Date.now() + offset.current) / 1000)), 1000);
+    return () => clearInterval(t);
+  }, []);
+  return now;
 }
 
 // The second click within 500 ms is ignored: after an action the card under the pointer may change (DESIGN §6).

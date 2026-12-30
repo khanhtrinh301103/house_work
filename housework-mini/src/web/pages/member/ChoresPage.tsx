@@ -1,26 +1,31 @@
 import { useState } from 'react';
-import type { MemberTask } from '../../../shared/contracts';
+import type { Feedback, MemberTask } from '../../../shared/contracts';
 import { api } from '../../api/client';
 import { Confirm } from '../../components/Dialog';
 import type { Say } from '../../components/Toast';
 import { fmtDT } from '../../format';
-import { STATUS_LABEL, useList, useOnce } from '../shared';
+import { STATUS_LABEL, useData, useOnce } from '../shared';
+import { FeedbackNotes } from './Feedback';
 
-// Screen 21 (+ 25 cancel confirmation). No point value is ever shown or received here (BR-02).
+type Body = { tasks: MemberTask[]; feedback: Feedback[] };
+
+// Screens 21, 25, 26. No point value is ever shown or received here (BR-02).
 export function ChoresPage({ say }: { say: Say }) {
-  const { list, setList, error } = useList<MemberTask>('/member/tasks');
+  const { data, setData, error, load } = useData<Body>('/member/tasks');
   const [cancelling, setCancelling] = useState<MemberTask | null>(null);
   const once = useOnce();
 
-  async function act(t: MemberTask, verb: 'take' | 'cancel', ok: string) {
-    const r = await api<{ tasks: MemberTask[] }>(`/member/tasks/${t.id}/${verb}`, {});
-    const tasks = (r.data as { tasks?: MemberTask[] }).tasks;
-    if (tasks) setList(tasks);   // a conflict also returns the fresh list: shows who got it
+  async function act(t: MemberTask, verb: 'take' | 'cancel' | 'done', ok: string) {
+    const r = await api<Body>(`/member/tasks/${t.id}/${verb}`, {});
+    const body = r.data as Partial<Body>;
+    if (body.tasks) setData({ tasks: body.tasks, feedback: body.feedback ?? [] });   // conflicts also return the fresh list
     say(r.ok ? ok : r.data.msg ?? 'Có lỗi. Hãy thử lại.', !r.ok);
   }
 
+  const list = data?.tasks;
   return (
     <>
+      <FeedbackNotes items={data?.feedback ?? []} onChange={() => void load()} />
       <div className="col4"><h1>Công việc</h1><p className="mute">Điểm của mỗi việc chỉ hiện sau khi việc được duyệt hoàn thành.</p></div>
       {error && <p className="note bad" role="alert">{error}</p>}
       {list && !list.length && <div className="empty">Chưa có công việc nào.</div>}
@@ -38,9 +43,11 @@ export function ChoresPage({ say }: { say: Say }) {
               {t.status === 'available' && (
                 <button type="button" className="btn" onClick={() => once(() => act(t, 'take', `Bạn đã nhận việc ${t.name}.`))}>Nhận việc</button>
               )}
-              {/* "Hoàn thành" joins in the approval task; no dead button until then. */}
               {t.mine && t.status === 'in_progress' && (
-                <div className="acts"><button type="button" className="btn sec" onClick={() => setCancelling(t)}>Hủy nhận việc</button></div>
+                <div className="acts">
+                  <button type="button" className="btn" onClick={() => once(() => act(t, 'done', 'Đã báo hoàn thành. Việc đang chờ duyệt.'))}>Hoàn thành</button>
+                  <button type="button" className="btn sec" onClick={() => setCancelling(t)}>Hủy nhận việc</button>
+                </div>
               )}
             </div>
           </article>

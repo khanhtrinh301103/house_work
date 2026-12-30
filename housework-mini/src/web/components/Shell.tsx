@@ -1,7 +1,10 @@
 import { useState } from 'react';
 import type { PublicUser } from '../../shared/contracts';
+import { ApprovalsPage, type Approvals } from '../pages/admin/ApprovalsPage';
 import { TasksPage } from '../pages/admin/TasksPage';
 import { ChoresPage } from '../pages/member/ChoresPage';
+import { MinePage } from '../pages/member/MinePage';
+import { useData } from '../pages/shared';
 import { useToast } from './Toast';
 
 // Icon paths and labels are copied from document/housework-design/source/Main.dc.html.
@@ -38,9 +41,14 @@ export function Shell({ user, onLogout }: { user: PublicUser; onLogout: () => vo
   const admin = user.role === 'ADMIN';
   const title = pages.find((p) => p[0] === page)?.[1];
   const { say, view: toast } = useToast();
+  // Shared by the Chờ duyệt page and its nav badge; refreshed every 30 s like the pages.
+  const approvals = useData<Approvals>(admin ? '/admin/approvals' : null);
+  const pendingCount = approvals.data?.tasks.length ?? 0;
   const content =
     page === 'tasks' ? <TasksPage say={say} /> :
+    page === 'approvals' ? <ApprovalsPage data={approvals.data} setData={approvals.setData} error={approvals.error} say={say} /> :
     page === 'chores' ? <ChoresPage say={say} /> :
+    page === 'mine' ? <MinePage say={say} goChores={() => setPage('chores')} /> :
     <h1>{title}</h1>;   // built in later tasks
 
   return (
@@ -53,8 +61,10 @@ export function Shell({ user, onLogout }: { user: PublicUser; onLogout: () => vo
         <Brand size={30} />
         <div className="items">
           {pages.map(([id, label, icon]) => (
-            <button key={id} type="button" className="it" aria-current={id === page ? 'page' : undefined} onClick={() => setPage(id)}>
+            <button key={id} type="button" className="it" aria-current={id === page ? 'page' : undefined}
+              onClick={() => { setPage(id); if (id === 'approvals') void approvals.load(); }}>
               <Icon d={icon} /><span>{label}</span>
+              {id === 'approvals' && pendingCount > 0 && <span className="count">{pendingCount}</span>}
             </button>
           ))}
         </div>

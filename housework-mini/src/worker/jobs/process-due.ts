@@ -1,7 +1,9 @@
-import { resetDue } from '../modules/tasks/service';
+import { autoApproveDue, resetDue } from '../modules/tasks/service';
 
-// Cron entry, once a minute. Uses the same service functions as the API (Architecture v0.2 §4).
-// Auto-approval and exemption start/expiry join here in later tasks; auto-approval must run before resets.
+// Cron entry, once a minute. Same service functions as the API (Architecture v0.2 §4).
+// Order matters: deadlines are always before the reset, so auto-approvals run first.
+// Exemption start/expiry joins here with the rewards task.
 export async function processDue(now: number): Promise<void> {
+  await autoApproveDue(now);
   await resetDue(now);
 }
