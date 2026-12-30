@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import type { PublicUser } from '../../shared/contracts';
 import { ApprovalsPage, type Approvals } from '../pages/admin/ApprovalsPage';
+import { MembersPage } from '../pages/admin/MembersPage';
 import { TasksPage } from '../pages/admin/TasksPage';
 import { ChoresPage } from '../pages/member/ChoresPage';
 import { MinePage } from '../pages/member/MinePage';
+import { PointsPage } from '../pages/member/PointsPage';
 import { useData } from '../pages/shared';
 import { useToast } from './Toast';
 
@@ -48,7 +50,9 @@ export function Shell({ user, onLogout }: { user: PublicUser; onLogout: () => vo
     page === 'tasks' ? <TasksPage say={say} /> :
     page === 'approvals' ? <ApprovalsPage data={approvals.data} setData={approvals.setData} error={approvals.error} say={say} /> :
     page === 'chores' ? <ChoresPage say={say} /> :
+    page === 'members' ? <MembersPage say={say} /> :
     page === 'mine' ? <MinePage say={say} goChores={() => setPage('chores')} /> :
+    page === 'points' ? <PointsPage /> :
     <h1>{title}</h1>;   // built in later tasks
 
   return (

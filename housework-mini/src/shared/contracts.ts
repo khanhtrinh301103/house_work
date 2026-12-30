@@ -84,6 +84,19 @@ export interface Feedback {
   at: number;
 }
 
+// Quỹ điểm: the caller's own balance and ledger only (FR-10).
+export type LedgerKind = 'EARN' | 'OUT' | 'IN' | 'REDEEM';
+export interface PointsResponse {
+  balance: number;
+  history: { kind: LedgerKind; title: string; delta: number; at: number }[];
+}
+
+// Admin Thành viên (FR-04, FR-05).
+export interface MemberSummary { id: number; username: string; balance: number; done: number }
+export interface CompletedRow { claimId: number; name: string; at: number; points: number }
+export interface TransferInput { from: string; to: string; amount: string; requestId: string }
+export type TransferErrors = Partial<Record<'from' | 'to' | 'amount', string>>;
+
 // "Việc của tôi". Points appear only on the member's own approved completions (FR-10).
 export interface MineResponse {
   now: number;

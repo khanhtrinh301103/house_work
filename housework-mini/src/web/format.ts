@@ -21,6 +21,10 @@ export function fmtLeft(sec: number): string {
   return s + ' giây';
 }
 
+// Negative numbers use the real minus sign U+2212; gains carry a plus sign (DESIGN §2).
+export const num = (n: number) => (n < 0 ? '−' + -n : String(n));
+export const signed = (n: number) => (n < 0 ? '−' + -n : '+' + n);
+
 export const WEEKDAYS = ['Chủ nhật', 'Thứ hai', 'Thứ ba', 'Thứ tư', 'Thứ năm', 'Thứ sáu', 'Thứ bảy'];
 export const fmtSchedule = (time: string, weekday: number | null) =>
   (weekday === null ? 'Hằng ngày' : WEEKDAYS[weekday] + ' hằng tuần') + ', ' + time;

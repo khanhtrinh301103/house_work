@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:workers';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { authRoutes } from './modules/auth/routes';
+import { adminMemberRoutes, memberPointsRoutes } from './modules/points/routes';
 import { adminApprovalRoutes, adminTaskRoutes, memberMineRoutes, memberTaskRoutes } from './modules/tasks/routes';
 
 export const app = express();
@@ -15,6 +16,8 @@ app.get('/api/health', async (_req, res) => {
 app.use('/api/auth', authRoutes);
 app.use('/api/admin/tasks', adminTaskRoutes);
 app.use('/api/admin/approvals', adminApprovalRoutes);
+app.use('/api/admin', adminMemberRoutes);
+app.use('/api/member/points', memberPointsRoutes);
 app.use('/api/member/tasks', memberTaskRoutes);
 app.use('/api/member', memberMineRoutes);
 
