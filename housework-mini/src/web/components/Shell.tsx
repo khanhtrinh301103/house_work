@@ -1,5 +1,8 @@
 import { useState } from 'react';
 import type { PublicUser } from '../../shared/contracts';
+import { TasksPage } from '../pages/admin/TasksPage';
+import { ChoresPage } from '../pages/member/ChoresPage';
+import { useToast } from './Toast';
 
 // Icon paths and labels are copied from document/housework-design/source/Main.dc.html.
 const I = {
@@ -34,6 +37,11 @@ export function Shell({ user, onLogout }: { user: PublicUser; onLogout: () => vo
   const [page, setPage] = useState<string>(pages[0][0]);
   const admin = user.role === 'ADMIN';
   const title = pages.find((p) => p[0] === page)?.[1];
+  const { say, view: toast } = useToast();
+  const content =
+    page === 'tasks' ? <TasksPage say={say} /> :
+    page === 'chores' ? <ChoresPage say={say} /> :
+    <h1>{title}</h1>;   // built in later tasks
 
   return (
     <div className={'shell ' + (admin ? 'admin' : 'member')}>
@@ -53,8 +61,8 @@ export function Shell({ user, onLogout }: { user: PublicUser; onLogout: () => vo
         <div className="user"><div className="b">{user.username}</div><div>{admin ? 'Admin' : 'Thành viên'}</div></div>
         <button type="button" className="out" onClick={onLogout}><Icon d={I.out} /><span>Đăng xuất</span></button>
       </nav>
-      {/* Page content is built in later tasks; each page shows its title only. */}
-      <main className="main"><div className="in"><h1>{title}</h1></div></main>
+      <main className="main"><div className="in">{content}</div></main>
+      {toast}
     </div>
   );
 }

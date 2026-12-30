@@ -11,7 +11,7 @@ export type FieldErrors = Partial<Record<'username' | 'password' | 'confirm', st
 
 export interface ApiError {
   msg?: string;
-  errors?: FieldErrors;
+  errors?: Record<string, string>;   // field name -> Vietnamese message
 }
 
 export interface RegisterBody {
@@ -24,3 +24,45 @@ export interface LoginBody {
   username: string;
   password: string;
 }
+
+export type TaskStatus = 'available' | 'in_progress' | 'pending' | 'completed';
+
+// Admin sees the point configuration.
+export interface AdminTask {
+  id: number;
+  name: string;
+  points: number;
+  min: number;
+  max: number;
+  resetTime: string;              // 'HH:MM', Vietnam time
+  resetWeekday: number | null;    // null = daily, 0 = Sunday
+  waitMinutes: number;
+  status: TaskStatus;
+  holder: string | null;
+  nextReset: number;              // Unix seconds
+}
+
+// BR-02: a Member never receives points, ranges or future points. Do not add point fields here.
+export interface MemberTask {
+  id: number;
+  name: string;
+  status: TaskStatus;
+  holder: string | null;
+  mine: boolean;
+  takenAt: number | null;         // only for the member's own claim
+  nextReset: number;              // shown on completed tasks ("mở lại sau kỳ reset lúc ...")
+}
+
+export interface TaskInput {
+  name: string;
+  points: string;
+  min: string;
+  max: string;
+  type: 'daily' | 'weekly';
+  weekday: string;
+  time: string;
+  auto: string;
+  unit: 'h' | 'm';
+}
+
+export type TaskErrors = Partial<Record<keyof TaskInput, string>>;
