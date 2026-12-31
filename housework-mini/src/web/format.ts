@@ -25,6 +25,10 @@ export function fmtLeft(sec: number): string {
 export const num = (n: number) => (n < 0 ? '−' + -n : String(n));
 export const signed = (n: number) => (n < 0 ? '−' + -n : '+' + n);
 
+// Reward duration: "3 ngày", or with hours for members "3 ngày (72 giờ)", "1 tuần (168 giờ)".
+export const fmtDuration = (value: number, unit: 'DAY' | 'WEEK', hours = false) =>
+  `${value} ${unit === 'DAY' ? 'ngày' : 'tuần'}` + (hours ? ` (${value * (unit === 'DAY' ? 24 : 168)} giờ)` : '');
+
 export const WEEKDAYS = ['Chủ nhật', 'Thứ hai', 'Thứ ba', 'Thứ tư', 'Thứ năm', 'Thứ sáu', 'Thứ bảy'];
 export const fmtSchedule = (time: string, weekday: number | null) =>
   (weekday === null ? 'Hằng ngày' : WEEKDAYS[weekday] + ' hằng tuần') + ', ' + time;

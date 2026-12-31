@@ -40,6 +40,7 @@ export interface AdminTask {
   status: TaskStatus;
   holder: string | null;
   nextReset: number;              // Unix seconds
+  openRewards: number;            // unredeemed rewards that are deleted together with this task
 }
 
 // BR-02: a Member never receives points, ranges or future points. Do not add point fields here.
@@ -51,6 +52,7 @@ export interface MemberTask {
   mine: boolean;
   takenAt: number | null;         // only for the member's own claim
   nextReset: number;              // shown on completed tasks ("mở lại sau kỳ reset lúc ...")
+  exempt: { from: number; to: number } | null;   // the member's own exemption active now (BR-08)
 }
 
 export interface TaskInput {
@@ -97,6 +99,26 @@ export interface CompletedRow { claimId: number; name: string; at: number; point
 export interface TransferInput { from: string; to: string; amount: string; requestId: string }
 export type TransferErrors = Partial<Record<'from' | 'to' | 'amount', string>>;
 
+// Phần thưởng (FR-06, FR-11). DAY rewards link daily tasks only, WEEK rewards weekly tasks only (BR-17).
+export type RewardUnit = 'DAY' | 'WEEK';
+export interface RewardInput { cost: string; value: string; unit: RewardUnit | ''; taskIds: number[] }
+export type RewardErrors = Partial<Record<'cost' | 'value' | 'unit' | 'tasks', string>>;
+export interface RewardTaskOption { id: number; name: string; unit: RewardUnit }
+export interface AdminReward {
+  id: number; cost: number; value: number; unit: RewardUnit; tasks: string[];
+  redeemedBy: string | null; redeemedAt: number | null;
+}
+export interface MemberReward {
+  id: number; cost: number; value: number; unit: RewardUnit; tasks: string[];
+  taken: boolean;          // someone already redeemed it (BR-09)
+  block: string | null;    // why the caller cannot redeem it now
+}
+export interface MyRedemption {
+  id: number; cost: number; value: number; unit: RewardUnit; redeemedAt: number;
+  tasks: { name: string; startsAt: number; endsAt: number }[];
+}
+export interface RewardsResponse { now: number; balance: number; rewards: MemberReward[]; mine: MyRedemption[] }
+
 // "Việc của tôi". Points appear only on the member's own approved completions (FR-10).
 export interface MineResponse {
   now: number;
@@ -105,3 +127,15 @@ export interface MineResponse {
   finished: { claimId: number; name: string; at: number; points: number }[];
   feedback: Feedback[];
 }
+
+/* ---------- overview and work history (FR-04) ---------- */
+
+export type HistoryFilter = 'all' | 'done' | 'undone';
+export interface HistoryRow {
+  runId: number; name: string; done: boolean;
+  member: string | null; points: number | null;   // null when nobody completed the cycle
+  at: number;                                     // completed, reset or deleted at
+  deleted: boolean;                               // the task no longer exists in the task list
+}
+export interface HistoryResponse { rows: HistoryRow[]; more: boolean }
+export interface OverviewResponse { now: number; tasks: AdminTask[]; members: MemberSummary[]; recent: HistoryRow[] }

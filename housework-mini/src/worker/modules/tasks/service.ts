@@ -14,13 +14,13 @@ interface Row {
   wait_minutes: number; run_id: number; points: number; reset_at: number;
   claim_id: number | null; state: string | null; member_id: number | null; holder: string | null; taken_at: number | null;
 }
-// Current run of every task + its active claim (at most one, by index one_holder_or_winner).
+// Current run of every task not deleted + its active claim (at most one, by index one_holder_or_winner).
 const CURRENT = `
   SELECT t.id, t.name, t.min_points, t.max_points, t.reset_time, t.reset_weekday, t.wait_minutes,
          r.id AS run_id, r.points, r.reset_at,
          c.id AS claim_id, c.state, c.member_id, u.username AS holder, c.taken_at
   FROM tasks t
-  JOIN task_runs r ON r.task_id = t.id AND r.closed_at IS NULL
+  JOIN task_runs r ON r.task_id = t.id AND r.closed_at IS NULL AND t.deleted_at IS NULL
   LEFT JOIN claims c ON c.run_id = r.id AND c.state IN ('IN_PROGRESS','PENDING','APPROVED')
   LEFT JOIN users u ON u.id = c.member_id`;
 
@@ -31,19 +31,36 @@ async function rows(where = '', ...bind: unknown[]): Promise<Row[]> {
   return (await env.DB.prepare(`${CURRENT} ${where} ORDER BY t.id`).bind(...bind).all<Row>()).results;
 }
 
+// Rewards nobody has redeemed: they go away together with a task they offer.
+const OPEN_REWARDS = `SELECT rt.reward_id, rt.task_id FROM reward_tasks rt JOIN rewards w ON w.id = rt.reward_id
+  WHERE w.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM redemptions WHERE reward_id = w.id)`;
+
 export async function listForAdmin(): Promise<AdminTask[]> {
+  const open = (await env.DB.prepare(OPEN_REWARDS).all<{ task_id: number }>()).results;
   return (await rows()).map((r) => ({
     id: r.id, name: r.name, points: r.points, min: r.min_points, max: r.max_points,
     resetTime: r.reset_time, resetWeekday: r.reset_weekday, waitMinutes: r.wait_minutes,
     status: statusOf(r), holder: r.holder, nextReset: r.reset_at,
+    openRewards: open.filter((o) => o.task_id === r.id).length,
   }));
 }
 
-export async function listForMember(me: PublicUser): Promise<MemberTask[]> {
+// The member's own exemptions active at `now`, by task (BR-08).
+async function exemptions(me: PublicUser, now: number): Promise<Map<number, { from: number; to: number }>> {
+  const list = (await env.DB.prepare(
+    `SELECT x.task_id, x.starts_at, x.ends_at FROM redemption_tasks x JOIN redemptions d ON d.id = x.redemption_id
+     WHERE d.member_id = ? AND x.starts_at <= ? AND ? < x.ends_at`,
+  ).bind(me.id, now, now).all<{ task_id: number; starts_at: number; ends_at: number }>()).results;
+  return new Map(list.map((x) => [x.task_id, { from: x.starts_at, to: x.ends_at }]));
+}
+
+export async function listForMember(me: PublicUser, now: number): Promise<MemberTask[]> {
+  const exempt = await exemptions(me, now);
   // Built field by field: points, min_points and max_points must never reach a Member (BR-02).
   return (await rows()).map((r) => ({
     id: r.id, name: r.name, status: statusOf(r), holder: r.holder,
     mine: r.member_id === me.id, takenAt: r.member_id === me.id ? r.taken_at : null, nextReset: r.reset_at,
+    exempt: exempt.get(r.id) ?? null,
   }));
 }
 
@@ -116,8 +133,31 @@ export async function updateTask(id: number, body: unknown, now: number): Promis
   try {
     await env.DB.batch(stmts);
   } catch (err) {
+    // task_unit_fixed: a reward links this task, so daily <-> weekly would mix units (BR-17).
+    if (String(err).includes('task in reward')) {
+      return fail(400, undefined, { type: 'Việc đã gắn với phần thưởng nên không đổi được giữa hằng ngày và hằng tuần.' });
+    }
     // guard_range / guard_run: someone took the task between our read and this write.
     if (/points locked|invalid run update/.test(String(err))) return fail(409, 'Việc vừa có người nhận. Không thể sửa điểm lúc này.');
+    throw err;
+  }
+  return { ok: true, value: undefined };
+}
+
+export async function deleteTask(id: number, now: number): Promise<Result> {
+  const [t] = await rows('WHERE t.id = ?', id);
+  if (!t) return fail(404, 'Không tìm thấy công việc.');
+  try {
+    // One batch = one transaction: if guard_task_delete refuses the task, its rewards stay too.
+    await env.DB.batch([
+      env.DB.prepare(`UPDATE rewards SET deleted_at = ? WHERE id IN (SELECT reward_id FROM (${OPEN_REWARDS}) WHERE task_id = ?)`).bind(now, id),
+      env.DB.prepare('UPDATE tasks SET deleted_at = ? WHERE id = ?').bind(now, id),
+    ]);
+  } catch (err) {
+    const e = String(err);
+    if (e.includes('task held')) return fail(409, 'Việc này đang có người làm hoặc chờ duyệt nên chưa thể xóa.');
+    if (e.includes('task exempt')) return fail(409, 'Việc này thuộc phần thưởng đang được thực hiện nên chưa thể xóa.');
+    if (e.includes('task deleted')) return fail(404, 'Không tìm thấy công việc.');
     throw err;
   }
   return { ok: true, value: undefined };
@@ -134,6 +174,7 @@ export async function take(me: PublicUser, id: number, now: number): Promise<Res
     await env.DB.prepare('INSERT INTO claims (run_id, member_id, task_name, taken_at) VALUES (?, ?, ?, ?)')
       .bind(t.run_id, me.id, t.name, now).run();
   } catch (err) {
+    if (String(err).includes('exempt')) return fail(409, 'Bạn đang được miễn việc này nên không thể nhận.');
     if (/UNIQUE|invalid claim/.test(String(err))) return fail(409, 'Việc này đã có người nhận hoặc chưa mở lại.');
     throw err;
   }

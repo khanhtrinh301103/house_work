@@ -3,7 +3,7 @@ import type { ApiError } from '../../shared/contracts';
 export type ApiResult<T> = { ok: true; status: number; data: T } | { ok: false; status: number; data: ApiError };
 
 // Same-origin JSON call to /api. A network failure comes back as status 0 with a Vietnamese message.
-export async function api<T>(path: string, body?: unknown, method?: 'PUT'): Promise<ApiResult<T>> {
+export async function api<T>(path: string, body?: unknown, method?: 'PUT' | 'DELETE'): Promise<ApiResult<T>> {
   try {
     const res = await fetch('/api' + path, {
       method: method ?? (body === undefined ? 'GET' : 'POST'),

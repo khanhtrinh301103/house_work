@@ -2,7 +2,7 @@ import { Router, type Response } from 'express';
 import { requireRole } from '../../middleware/session';
 import { nowSec } from '../../time';
 import {
-  approve, autoApproveDue, cancel, createTask, decline, dismissFeedback, feedback, listForAdmin, listForMember,
+  approve, autoApproveDue, cancel, createTask, decline, deleteTask, dismissFeedback, feedback, listForAdmin, listForMember,
   listMine, listPending, reportDone, resetDue, take, updateTask,
 } from './service';
 
@@ -12,7 +12,7 @@ const sendFail = (res: Response, r: R & { ok: false }) =>
 
 // Every call settles due events first, in time order: auto-approvals (deadline < reset) before resets.
 // A late or missed cron never shows stale state or lets a click win after its deadline.
-const settle = async () => { const now = nowSec(); await autoApproveDue(now); await resetDue(now); return now; };
+export const settle = async () => { const now = nowSec(); await autoApproveDue(now); await resetDue(now); return now; };
 
 /* ---------- Admin ---------- */
 
@@ -34,6 +34,13 @@ adminTaskRoutes.put('/:id', async (req, res) => {
   const r = await updateTask(Number(req.params.id), req.body, await settle());
   if (!r.ok) return void sendFail(res, r);
   res.json({ tasks: await listForAdmin() });
+});
+
+adminTaskRoutes.delete('/:id', async (req, res) => {
+  const r = await deleteTask(Number(req.params.id), await settle());
+  const tasks = await listForAdmin();
+  if (!r.ok) return void res.status(r.status).json({ msg: r.msg, tasks });
+  res.json({ tasks });
 });
 
 export const adminApprovalRoutes = Router();
@@ -59,20 +66,20 @@ for (const [verb, fn] of [['approve', approve], ['decline', decline]] as const) 
 export const memberTaskRoutes = Router();
 memberTaskRoutes.use(requireRole('USER'));
 
-const memberList = async (res: Response) => ({
-  tasks: await listForMember(res.locals.user), feedback: await feedback(res.locals.user),
+const memberList = async (res: Response, now: number) => ({
+  tasks: await listForMember(res.locals.user, now), feedback: await feedback(res.locals.user),
 });
 
 memberTaskRoutes.get('/', async (_req, res) => {
-  await settle();
-  res.json(await memberList(res));
+  res.json(await memberList(res, await settle()));
 });
 
 // Success and conflict both return the fresh list, so a losing device shows who got the task.
 for (const [verb, fn] of [['take', take], ['cancel', cancel], ['done', reportDone]] as const) {
   memberTaskRoutes.post(`/:id/${verb}`, async (req, res) => {
-    const r = await fn(res.locals.user, Number(req.params.id), await settle());
-    const body = await memberList(res);
+    const now = await settle();
+    const r = await fn(res.locals.user, Number(req.params.id), now);
+    const body = await memberList(res, now);
     if (!r.ok) return void res.status(r.status).json({ msg: r.msg, ...body });
     res.json(body);
   });
@@ -86,6 +93,7 @@ memberMineRoutes.get('/mine', async (_req, res) => {
 });
 
 memberMineRoutes.post('/feedback/:claimId/dismiss', async (req, res) => {
-  await dismissFeedback(res.locals.user, Number(req.params.claimId), nowSec());
-  res.json(await memberList(res));
+  const now = nowSec();
+  await dismissFeedback(res.locals.user, Number(req.params.claimId), now);
+  res.json(await memberList(res, now));
 });

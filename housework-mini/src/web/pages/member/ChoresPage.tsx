@@ -39,9 +39,12 @@ export function ChoresPage({ say }: { say: Say }) {
             <div className="row between"><h3>{t.name}</h3><span className={'chip ' + t.status}>{STATUS_LABEL[t.status]}</span></div>
             {t.holder && <p className="mute">Người nhận: <span className="b" style={{ color: '#26262b' }}>{t.holder + (t.mine ? ' (bạn)' : '')}</span></p>}
             {info && <p className="mute sm">{info}</p>}
+            {t.exempt && t.status === 'available' && (
+              <p className="note ok sm">{`Bạn được miễn việc này từ ${fmtDT(t.exempt.from)} đến ${fmtDT(t.exempt.to)} nên không thể nhận.`}</p>
+            )}
             <div className="foot">
               {t.status === 'available' && (
-                <button type="button" className="btn" onClick={() => once(() => act(t, 'take', `Bạn đã nhận việc ${t.name}.`))}>Nhận việc</button>
+                <button type="button" className="btn" disabled={!!t.exempt} onClick={() => once(() => act(t, 'take', `Bạn đã nhận việc ${t.name}.`))}>Nhận việc</button>
               )}
               {t.mine && t.status === 'in_progress' && (
                 <div className="acts">
